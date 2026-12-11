@@ -1,9 +1,11 @@
+
 package com.event_pass.ordenes.client;
 
 import java.util.List;
 import java.util.Objects;
 
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
@@ -28,6 +30,9 @@ public class TicketsClient {
     @Value("${servicios.tickets.url:http://localhost:8081}")
     private String ticketsUrl;
 
+    @Value("${app.internal.service-key:}")
+    private String serviceKey;
+
     public List<TicketDTO> emitirTickets(
         Long ordenId,
         Long usuarioId,
@@ -36,7 +41,9 @@ public class TicketsClient {
         String authorization
     ) {
         String url = ticketsUrl + "/interno/tickets";
-        TicketEmisionRequestDTO request = new TicketEmisionRequestDTO(ordenId, usuarioId, eventoId, cantidad);
+        TicketEmisionRequestDTO request =
+            new TicketEmisionRequestDTO(ordenId, usuarioId, eventoId, cantidad);
+
         HttpHeaders headers = new HttpHeaders();
         headers.set(HttpHeaders.AUTHORIZATION, authorization);
 
@@ -47,13 +54,39 @@ public class TicketsClient {
                 new HttpEntity<>(request, headers),
                 EmisionTicketsResponseDTO.class
             );
+
             EmisionTicketsResponseDTO body = response.getBody();
-            if (body == null || body.getTickets() == null || !Objects.equals(body.getOrdenId(), ordenId)) {
+
+            if (body == null || body.getTickets() == null
+                || !Objects.equals(body.getOrdenId(), ordenId)) {
                 throw new ServicioExternoException("RESPUESTA_INVALIDA_TICKETS");
             }
+
             return body.getTickets();
+
         } catch (RestClientException exception) {
             throw new ServicioExternoException("ERROR_EMISION_TICKETS", exception);
+        }
+    }
+
+    public List<TicketDTO> obtenerTicketsPorOrden(Long ordenId) {
+        String url = ticketsUrl + "/api/v1/interno/ordenes/" + ordenId + "/tickets";
+
+        HttpHeaders headers = new HttpHeaders();
+        headers.set("X-EventPass-Service-Key", serviceKey);
+
+        try {
+            ResponseEntity<List<TicketDTO>> response = restTemplate.exchange(
+                url,
+                HttpMethod.GET,
+                new HttpEntity<>(headers),
+                new ParameterizedTypeReference<List<TicketDTO>>() {}
+            );
+
+            return response.getBody() != null ? response.getBody() : List.of();
+
+        } catch (RestClientException exception) {
+            throw new ServicioExternoException("ERROR_CONSULTA_TICKETS", exception);
         }
     }
 }

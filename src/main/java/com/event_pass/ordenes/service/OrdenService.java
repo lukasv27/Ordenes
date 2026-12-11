@@ -1,4 +1,3 @@
-
 package com.event_pass.ordenes.service;
 
 import java.util.List;
@@ -36,7 +35,11 @@ public class OrdenService {
     @Transactional
     public OrdenResponseDTO crearOrden(CrearOrdenRequestDTO request, String authorization) {
         validarSolicitud(request);
-        String tokenComprador = jwtTokenService.validarComprador(authorization, request.getUsuarioId());
+
+        String tokenComprador = jwtTokenService.validarComprador(
+            authorization,
+            request.getUsuarioId()
+        );
 
         Orden orden = new Orden();
         orden.setUsuarioId(request.getUsuarioId());
@@ -46,9 +49,12 @@ public class OrdenService {
         orden = ordenRepository.save(orden);
 
         boolean reservaExitosa;
+
         try {
             reservaExitosa = eventosClient.reservarAforo(
-                orden.getEventoId(), orden.getId(), orden.getCantidad()
+                orden.getEventoId(),
+                orden.getId(),
+                orden.getCantidad()
             );
         } catch (ServicioExternoException exception) {
             return finalizarConError(orden, exception.getCodigo());
@@ -61,6 +67,7 @@ public class OrdenService {
         }
 
         List<TicketDTO> tickets;
+
         try {
             tickets = ticketsClient.emitirTickets(
                 orden.getId(),
@@ -89,7 +96,9 @@ public class OrdenService {
                 @Override
                 public void afterCommit() {
                     sqsNotificationService.notificarOrdenConfirmada(
-                        ordenId, eventoId, cantidad
+                        ordenId,
+                        eventoId,
+                        cantidad
                     );
                 }
             }
@@ -99,9 +108,14 @@ public class OrdenService {
     }
 
     private void validarSolicitud(CrearOrdenRequestDTO request) {
-        if (request == null || request.getUsuarioId() == null || request.getUsuarioId() <= 0
-            || request.getEventoId() == null || request.getEventoId() <= 0
-            || request.getCantidad() == null || request.getCantidad() <= 0) {
+        if (request == null
+            || request.getUsuarioId() == null
+            || request.getUsuarioId() <= 0
+            || request.getEventoId() == null
+            || request.getEventoId() <= 0
+            || request.getCantidad() == null
+            || request.getCantidad() <= 0) {
+
             throw new ResponseStatusException(
                 HttpStatus.BAD_REQUEST,
                 "usuarioId, eventoId y cantidad deben ser valores positivos"
@@ -115,7 +129,11 @@ public class OrdenService {
         return respuesta(orden, motivo, null);
     }
 
-    private OrdenResponseDTO respuesta(Orden orden, String motivo, List<TicketDTO> tickets) {
+    private OrdenResponseDTO respuesta(
+        Orden orden,
+        String motivo,
+        List<TicketDTO> tickets
+    ) {
         return OrdenResponseDTO.builder()
             .ordenId(orden.getId())
             .usuarioId(orden.getUsuarioId())
@@ -128,17 +146,28 @@ public class OrdenService {
             .build();
     }
 
+    @Transactional(readOnly = true)
     public OrdenResponseDTO obtenerOrden(Long ordenId) {
-        Orden orden = ordenRepository.findById(ordenId)
-                .orElseThrow(() -> new RuntimeException("Orden no encontrada con ID: " + ordenId));
 
-        return OrdenResponseDTO.builder()
-                .ordenId(orden.getId())
-                .usuarioId(orden.getUsuarioId())
-                .eventoId(orden.getEventoId())
-                .cantidad(orden.getCantidad())
-                .estado(orden.getEstado())
-                .fecha(orden.getFecha())
-                .build();
+        if (ordenId == null || ordenId <= 0) {
+            throw new ResponseStatusException(
+                HttpStatus.BAD_REQUEST,
+                "El ID de la orden debe ser positivo"
+            );
+        }
+
+        Orden orden = ordenRepository.findById(ordenId)
+            .orElseThrow(() -> new ResponseStatusException(
+                HttpStatus.NOT_FOUND,
+                "Orden no encontrada con ID: " + ordenId
+            ));
+
+        List<TicketDTO> tickets = null;
+
+        if (orden.getEstado() == EstadoOrden.EMITIDA) {
+            tickets = ticketsClient.obtenerTicketsPorOrden(orden.getId());
+        }
+
+        return respuesta(orden, null, tickets);
     }
 }
